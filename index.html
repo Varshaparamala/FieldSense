@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FieldSense</title>
+<style>
+:root{--green:#1f6b3a;--dark:#133d23;--bg:#f4f7f1;--line:#d9e3d5}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,Segoe UI,sans-serif;background:var(--bg);color:#1c2b1f;line-height:1.6}
+nav{display:flex;flex-wrap:wrap;gap:20px;padding:14px 6%;background:var(--dark)}
+nav a{color:#fff;text-decoration:none}
+nav b{margin-right:auto;color:#fff}
+header{padding:64px 6%;text-align:center;background:linear-gradient(135deg,var(--green),var(--dark));color:#fff}
+header h1{font-size:clamp(2rem,5vw,3.2rem);margin:0 0 10px;line-height:1.2}
+section{max-width:860px;margin:36px auto;padding:0 20px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:26px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+input{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+button,.btn{display:inline-block;background:var(--green);color:#fff;border:0;border-radius:8px;padding:11px 22px;font:inherit;cursor:pointer;text-decoration:none}
+header .btn{background:#fff;color:var(--dark);font-weight:600}
+img{width:100%;border-radius:10px}
+figure{margin:0}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--green)}
+.High{background:#fde2e1}.Medium{background:#fff1cc}.Low{background:#dff2e1}
+.chip{padding:12px;border-radius:10px}
+.hidden{display:none}
+footer{text-align:center;padding:30px 20px;color:#5d6e60;font-size:.9rem}
+</style>
+</head>
+<body>
+<nav><b>🌿 FieldSense</b><a href="#check">Leaf check</a><a href="#weather">Weather</a><a href="#how">How it works</a></nav>
+<header>
+  <h1>Spot tomato leaf disease early</h1>
+  <p>Upload a leaf photo, see what the model looked at, and check weather risk.</p>
+  <a class="btn" href="#check">Check a leaf</a>
+</header>
+
+<section id="check" class="card">
+  <h2>Leaf check</h2>
+  <form id="leafForm">
+    <p><input type="file" name="photo" accept="image/png,image/jpeg" required></p>
+    <button>Analyze leaf</button>
+  </form>
+  <p id="leafMsg" role="status"></p>
+  <div id="result" class="hidden">
+    <div class="grid">
+      <figure><img id="photo" alt="Your leaf"><figcaption>Your photo</figcaption></figure>
+      <figure><img id="heat" alt="Heatmap"><figcaption>Red areas influenced the prediction</figcaption></figure>
+    </div>
+    <h3 id="name"></h3>
+    <ul id="advice"></ul>
+    <h4>Top matches (model confidence)</h4>
+    <div id="top"></div>
+  </div>
+</section>
+
+<section id="weather" class="card">
+  <h2>Weather and soil risk</h2>
+  <div class="grid">
+    <input id="city" value="Nizamabad" aria-label="City">
+    <button id="load" type="button">Get live weather</button>
+  </div>
+  <p id="weatherMsg" role="status"></p>
+  <form id="riskForm">
+    <div class="grid">
+      <label>Temperature (°C)<input name="temp" type="number" step="any" value="26" required></label>
+      <label>Humidity (%)<input name="humidity" type="number" step="any" min="0" max="100" value="70" required></label>
+      <label>Rain, last 24 h (mm)<input name="rain" type="number" step="any" min="0" value="0" required></label>
+      <label>Soil pH<input name="ph" type="number" step="any" min="3" max="10" value="6.5" required></label>
+      <label>Soil moisture (%)<input name="moisture" type="number" step="any" min="0" max="100" value="50" required></label>
+    </div>
+    <p><button>Estimate risk</button></p>
+  </form>
+  <div id="risk" class="grid" role="status"></div>
+  <ul id="notes"></ul>
+</section>
+
+<section id="how">
+  <h2>How it works</h2>
+  <div class="grid">
+    <div class="card"><h3>1. Upload</h3><p>A neural network (MobileNetV3) reads the leaf photo.</p></div>
+    <div class="card"><h3>2. Explain</h3><p>Grad-CAM highlights the areas that influenced the result.</p></div>
+    <div class="card"><h3>3. Assess</h3><p>Simple rules estimate risk from weather and soil.</p></div>
+  </div>
+</section>
+<footer>A screening aid, not a confirmed diagnosis. Trained on plain-background photos.<br>
+Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>.</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+function add(parent, tag, text, cls) {
+  const el = document.createElement(tag);
+  el.textContent = text;
+  if (cls) el.className = cls;
+  parent.appendChild(el);
+  return el;
+}
+async function call(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({error: "Something went wrong."}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+$("leafForm").onsubmit = async e => {
+  e.preventDefault();
+  const body = new FormData(e.target);
+  const button = e.target.querySelector("button");
+  button.disabled = true;
+  $("result").classList.add("hidden");
+  $("leafMsg").textContent = "Analyzing...";
+  try {
+    const d = await call("/predict", {method: "POST", body});
+    $("photo").src = URL.createObjectURL(body.get("photo"));
+    $("heat").src = d.heatmap;
+    $("name").textContent = d.sure ? d.name : "Not sure. Try a clearer photo or ask an expert.";
+    $("advice").replaceChildren();
+    d.advice.forEach(t => add($("advice"), "li", t));
+    $("top").replaceChildren();
+    d.top.forEach(m => {
+      add($("top"), "div", `${m.name}: ${Math.round(m.p * 100)}%`);
+      const bar = add($("top"), "div", "", "bar");
+      add(bar, "i", "").style.width = `${m.p * 100}%`;
+    });
+    $("result").classList.remove("hidden");
+    $("leafMsg").textContent = "";
+  } catch (err) { $("leafMsg").textContent = err.message; }
+  button.disabled = false;
+};
+$("load").onclick = async () => {
+  $("weatherMsg").textContent = "Loading...";
+  try {
+    const d = await call("/weather?city=" + encodeURIComponent($("city").value));
+    for (const k of ["temp", "humidity", "rain"]) $("riskForm").elements[k].value = d[k];
+    $("weatherMsg").textContent = "Loaded weather for " + d.place;
+    $("riskForm").requestSubmit();
+  } catch (err) { $("weatherMsg").textContent = err.message; }
+};
+$("riskForm").onsubmit = async e => {
+  e.preventDefault();
+  $("risk").replaceChildren();
+  $("notes").replaceChildren();
+  try {
+    const d = await call("/risk", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(Object.fromEntries(new FormData(e.target)))});
+    for (const [name, level] of Object.entries(d.risk))
+      add($("risk"), "div", `${name}: ${level}`, "chip " + level);
+    d.notes.forEach(t => add($("notes"), "li", t));
+  } catch (err) { add($("risk"), "p", err.message); }
+};
+</script>
+</body>
+</html>
